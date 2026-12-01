@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Air Play · 隔空體感遊戲</title>
+<style>
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  color: #f4f4ef;
+  background: #100e1e;
+  --lime: #caff85;
+  --cyan: #74e5ff;
+  --muted: #bcc1d6;
+  --line: #414263;
+}
+
+* { box-sizing: border-box; }
+body { display: flow-root; margin: 0; background: radial-gradient(ellipse at 30% 0%, #242046, transparent 70%); min-height: 100vh; }
+main { width: min(100% - 40px, 1120px, max(760px, calc((100dvh - 235px) * 1.92))); margin: 26px auto 22px; }
+.masthead, .console, .sensor, .scores, .actions, .difficulty {
+  display: flex;
+  align-items: center;
+}
+.masthead, .console { justify-content: space-between; gap: 16px; }
+h1 { margin: 0; font-size: clamp(2.5rem, 7vw, 4.8rem); line-height: .95; letter-spacing: -.075em; }
+h1 em { color: var(--lime); font-style: normal; }
+.masthead p { margin: 12px 0 0; color: var(--muted); letter-spacing: .16em; }
+.scores { gap: 24px; }
+.scores div { min-width: 76px; padding-left: 14px; border-left: 1px solid var(--line); }
+.scores span { display: block; color: var(--muted); font-size: .8rem; }
+.scores strong { color: var(--lime); font: bold 2rem ui-monospace, monospace; }
+#coin-count { color: #ffca48; }
+.stage { position: relative; margin-top: 23px; border: 1px solid #595184; border-radius: 16px; overflow: hidden; box-shadow: 0 14px 60px #09071477; }
+canvas { display: block; width: 100%; height: auto; min-height: 270px; touch-action: none; }
+.cover { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; background: #0d141966; }
+.cover[hidden] { display: none; }
+.prompt { max-width: 100%; text-align: center; padding: 22px clamp(14px, 4vw, 38px); background: #16152aec; border: 1px solid #615684; border-radius: 14px; }
+h2 { margin: 0; font-size: clamp(1.35rem, 4vw, 2.2rem); }
+.prompt p { margin: 10px 0 18px; color: var(--muted); }
+.actions { justify-content: center; gap: 8px; flex-wrap: wrap; }
+button, select { font: inherit; min-height: 42px; border: 1px solid transparent; border-radius: 8px; padding: 8px 13px; }
+button { background: var(--lime); color: #192205; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: .46; cursor: default; }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+button.secondary, select { background: #23203d; color: #f4f4ef; border-color: var(--line); }
+button:not(:disabled):hover { filter: brightness(1.15); }
+.console { margin-top: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; }
+.sensor { gap: 10px; flex-wrap: wrap; }
+#status, .difficulty { font-size: .92rem; }
+#distance { min-width: 7ch; color: var(--lime); font-family: ui-monospace, monospace; }
+.difficulty { gap: 10px; }
+.settings { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.help { margin: 12px 0 0; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+
+@media (max-width: 520px) {
+  main { width: calc(100% - 24px); margin-top: 22px; }
+  .scores { gap: 8px; }
+  .scores div { min-width: 50px; padding-left: 7px; }
+  .scores strong { font-size: 1.5rem; }
+  .masthead p, .help { font-size: .8rem; }
+  .sensor { column-gap: 6px; }
+}
+</style>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div>
+        <h1>Air <em>Play</em></h1>
+        <p>隔空體感遊戲</p>
+      </div>
+      <div class="scores">
+        <div><span>分數</span><strong id="score">0</strong></div>
+        <div><span>金幣</span><strong id="coin-count">0</strong></div>
+        <div><span>最高紀錄</span><strong id="best">0</strong></div>
+      </div>
+    </header>
+
+    <section class="stage" aria-label="遊戲區">
+      <canvas id="field" width="960" height="500" aria-label="控制小鳥穿越障礙"></canvas>
+      <div class="cover" id="cover">
+        <div class="prompt">
+          <h2 id="headline">穿越星際航道</h2>
+          <p id="hint">手掌靠近，小鳥上升。手掌遠離，小鳥下降。</p>
+          <div class="actions">
+            <button id="start" type="button" disabled>開始飛行</button>
+            <button class="secondary" id="demo" type="button">滑鼠試玩</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="console" aria-label="感測器與遊戲設定">
+      <div class="sensor">
+        <div id="status" role="status">感測器尚未連線</div>
+        <span id="distance">— cm</span>
+        <button class="secondary" id="serial" type="button">連接感測器</button>
+      </div>
+      <div class="settings">
+        <label class="difficulty">難度
+          <select id="difficulty">
+            <option value="easy">簡單</option>
+            <option value="normal" selected>普通</option>
+            <option value="hard">困難</option>
+          </select>
+        </label>
+        <button class="secondary" id="music" type="button" aria-label="背景音樂" aria-pressed="true">音樂開啟</button>
+        <button class="secondary" id="fullscreen" type="button">全螢幕</button>
+      </div>
+    </section>
+    <p class="help">將手掌放在感測器正前方 <span id="range"></span> cm。穿過障礙 +1 分，收集金幣 +2 分。</p>
+  </main>
+<script>
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const field = byId("field");
+const ctx = field.getContext("2d");
+const { width, height } = field;
+const ui = {
+  cover: byId("cover"), headline: byId("headline"), hint: byId("hint"),
+  start: byId("start"), demo: byId("demo"), serial: byId("serial"),
+  status: byId("status"), distance: byId("distance"), difficulty: byId("difficulty"),
+  score: byId("score"), best: byId("best"), coinCount: byId("coin-count"),
+  fullscreen: byId("fullscreen"), music: byId("music"),
+};
+
+const levels = {
+  easy: { speed: 220, gap: 215, spacing: 345 },
+  normal: { speed: 275, gap: 174, spacing: 365 },
+  hard: { speed: 340, gap: 135, spacing: 390 },
+};
+const rampAfterScore = 10;
+const rampPoints = 18;
+const maxSpeedIncrease = 0.45;
+const firstGapReduction = 0.12;
+const maxGapReduction = 0.28;
+const openingPattern = [1.34, 0.8, 1.16, 0.92];
+const minOpening = 88;
+const minGateWall = 20;
+const nearCm = 5;
+const farCm = 45;
+const maxTrackingCm = farCm + 15;
+const topY = 48;
+const bottomY = height - 48;
+const birdX = 178;
+const birdRadius = 16;
+const birdHalfWidth = 20;
+const gateWidth = 59;
+const coinRadius = 10;
+const coinPoints = 2;
+const echoHoldMs = 230;
+const recoverySamples = 2;
+const pauseNoticeDelayMs = 380;
+const resumeDelayMs = 650;
+const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
+const sessionBest = { easy: 0, normal: 0, hard: 0 };
+
+let state = "ready";
+let mode = "sensor";
+let score = 0;
+let coinsCollected = 0;
+let birdY = height / 2;
+let targetY = birdY;
+let gates = [];
+let nextGateIndex = 0;
+let level = levels.normal;
+let obstacleSpeed = level.speed;
+let travel = 0;
+let port = null;
+let reader = null;
+let disconnecting = false;
+let latestCm = null;
+let lastEcho = -Infinity;
+let hasEcho = false;
+let validStreak = 0;
+const recentCm = [];
+let pausedAt = null;
+let resumeAt = null;
+let pauseNotice = "";
+let lastFrame = performance.now();
+let animationTime = 0;
+let impact = null;
+let coinPickup = null;
+let musicEnabled = true;
+let musicContext = null;
+let musicVolume = null;
+let musicAudible = false;
+
+try {
+  musicEnabled = localStorage.getItem("air-play.music") !== "off";
+} catch {
+  // The music switch still works for this session.
+}
+
+const sky = ctx.createLinearGradient(0, 0, 0, height);
+sky.addColorStop(0, "#13132e");
+sky.addColorStop(1, "#30214a");
+const stars = Array.from({ length: 115 }, (_, i) => ({
+  x: (i * 117.31 + i * i * 3.17) % width,
+  y: (i * 67.33 + i * i * 1.97) % height,
+  size: i % 7 === 0 ? 2 : 1,
+}));
+
+function refreshBest() {
+  ui.best.textContent = getBest();
+}
+
+function getBest() {
+  const difficulty = ui.difficulty.value;
+  try {
+    const saved = Number(localStorage.getItem("air-play.best." + difficulty)) || 0;
+    return Math.max(saved, sessionBest[difficulty]);
+  } catch {
+    return sessionBest[difficulty];
+  }
+}
+
+function addPoints(points) {
+  score += points;
+  ui.score.textContent = score;
+  if (score > getBest()) {
+    sessionBest[ui.difficulty.value] = score;
+    ui.best.textContent = score;
+    try {
+      localStorage.setItem("air-play.best." + ui.difficulty.value, String(score));
+    } catch {
+      // The score remains visible if browser storage is unavailable.
+    }
+  }
+}
+
+function synthNote(context, at, duration, midi, waveform, volume, attack = 0.01) {
+  const tone = context.createOscillator();
+  const envelope = context.createGain();
+  tone.type = waveform;
+  tone.frequency.value = 440 * Math.pow(2, (midi - 69) / 12);
+  envelope.gain.setValueAtTime(0, at);
+  envelope.gain.linearRampToValueAtTime(volume, at + attack);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, at + duration);
+  tone.connect(envelope).connect(context.destination);
+  tone.start(at);
+  tone.stop(at + duration);
+}
+
+function synthKick(context, at) {
+  const tone = context.createOscillator();
+  const envelope = context.createGain();
+  tone.frequency.setValueAtTime(126, at);
+  tone.frequency.exponentialRampToValueAtTime(44, at + 0.13);
+  envelope.gain.setValueAtTime(0, at);
+  envelope.gain.linearRampToValueAtTime(0.24, at + 0.006);
+  envelope.gain.exponentialRampToValueAtTime(0.0001, at + 0.24);
+  tone.connect(envelope).connect(context.destination);
+  tone.start(at);
+  tone.stop(at + 0.24);
+}
+
+function renderMusic() {
+  const beat = 60 / 112;
+  const bar = beat * 4;
+  const sampleRate = 24000;
+  const chords = [
+    { root: 45, notes: [57, 60, 64] },
+    { root: 41, notes: [57, 60, 65] },
+    { root: 48, notes: [55, 60, 64] },
+    { root: 43, notes: [55, 59, 62] },
+  ];
+  const melody = [
+    [69, null, 72, 76, null, 74, 72, null],
+    [69, null, 72, 77, null, 76, 72, null],
+    [67, null, 72, 79, null, 76, 74, null],
+    [71, 74, null, 79, 76, null, 74, null],
+    [76, 72, null, 69, 72, null, 79, null],
+    [77, null, 76, 72, 69, null, 72, null],
+    [79, 76, null, 74, 72, null, 76, null],
+    [74, null, 71, 74, null, 69, 67, null],
+  ];
+  const context = new window.OfflineAudioContext(1, Math.ceil(sampleRate * bar * melody.length), sampleRate);
+  melody.forEach((notes, index) => {
+    const at = index * bar;
+    const chord = chords[index % chords.length];
+    for (const note of chord.notes) {
+      synthNote(context, at, bar - 0.02, note, "sine", 0.047, 0.32);
+    }
+    for (let step = 0; step < notes.length; step += 1) {
+      const time = at + step * beat / 2;
+      const note = notes[step];
+      if (note !== null) {
+        synthNote(context, time, beat * 0.64, note, "triangle", 0.12);
+        synthNote(context, time + beat / 3, beat * 0.56, note, "sine", 0.027);
+      }
+      if (step % 2 === 0) {
+        const bass = step === 6 ? chord.root + 12 : chord.root;
+        synthNote(context, time, beat * 0.74, bass, "triangle", 0.16);
+      } else {
+        synthNote(context, time, 0.07, 104, "triangle", 0.027, 0.002);
+      }
+    }
+    synthKick(context, at);
+    synthKick(context, at + beat * 2);
+  });
+  return context.startRendering();
+}
+
+function updateMusicButton() {
+  ui.music.setAttribute("aria-pressed", String(musicEnabled));
+  ui.music.textContent = musicEnabled ? "音樂開啟" : "音樂關閉";
+}
+
+function musicUnavailable() {
+  ui.music.disabled = true;
+  ui.music.setAttribute("aria-pressed", "false");
+  ui.music.textContent = "音樂無法播放";
+}
+
+function syncMusic() {
+  const flying = state === "playing" || (state === "paused" && ui.cover.hidden);
+  const audible = musicEnabled && flying;
+  if (!musicVolume || audible === musicAudible) return;
+  musicAudible = audible;
+  musicVolume.gain.setTargetAtTime(audible ? 0.62 : 0, musicContext.currentTime, 0.12);
+}
+
+function activateMusic() {
+  if (!musicEnabled || ui.music.disabled) return;
+  try {
+    if (!musicContext) {
+      musicContext = new window.AudioContext();
+      musicVolume = musicContext.createGain();
+      musicVolume.gain.value = 0;
+      musicVolume.connect(musicContext.destination);
+      renderMusic().then(buffer => {
+        const source = musicContext.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+        source.connect(musicVolume);
+        source.start();
+      }).catch(musicUnavailable);
+    }
+    if (musicContext.state === "suspended") {
+      musicContext.resume().catch(musicUnavailable);
+    }
+    syncMusic();
+  } catch {
+    musicUnavailable();
+  }
+}
+
+function showCover(title, hint, sensorLabel, demoLabel) {
+  ui.headline.textContent = title;
+  ui.hint.textContent = hint;
+  ui.start.textContent = sensorLabel;
+  ui.demo.textContent = demoLabel;
+  ui.cover.hidden = false;
+}
+
+function difficultyProgress() {
+  return clamp((score - rampAfterScore) / rampPoints, 0, 1);
+}
+
+function addGate(x, center) {
+  let scale = openingPattern[nextGateIndex % openingPattern.length];
+  if (score > rampAfterScore) {
+    const progress = clamp((score - rampAfterScore - 1) / (rampPoints - 1), 0, 1);
+    scale *= 1 - firstGapReduction - (maxGapReduction - firstGapReduction) * progress;
+  }
+  const gap = Math.max(minOpening, Math.round(level.gap * scale));
+  const minCenter = Math.max(116, gap / 2 + minGateWall);
+  const gateCenter = clamp(center, minCenter, height - minCenter);
+  let coinY = null;
+  if (nextGateIndex % 3 === 0) {
+    const side = nextGateIndex % 2 === 0 ? -1 : 1;
+    coinY = gateCenter + side * gap * 0.30;
+  }
+  nextGateIndex += 1;
+  gates.push({ x, center: gateCenter, gap, coinY, scored: false });
+}
+
+function start(input) {
+  if (input === "sensor" && !hasEcho) return;
+  mode = input;
+  level = levels[ui.difficulty.value];
+  obstacleSpeed = level.speed;
+  score = 0;
+  coinsCollected = 0;
+  ui.score.textContent = score;
+  ui.coinCount.textContent = coinsCollected;
+  targetY = input === "sensor" ? distanceY(latestCm) : height / 2;
+  birdY = targetY;
+  travel = 0;
+  impact = null;
+  coinPickup = null;
+  gates = [];
+  nextGateIndex = 0;
+  addGate(width * 0.73, height / 2);
+  ui.cover.hidden = true;
+  ui.difficulty.disabled = true;
+  state = "playing";
+  activateMusic();
+}
+
+function finish() {
+  state = "over";
+  impact = { y: birdY, age: 0 };
+  ui.difficulty.disabled = false;
+  showCover("飛行結束", "本次得分 " + score + "　金幣 " + coinsCollected + " 枚", "再飛一次", "滑鼠再玩");
+}
+
+function distanceY(cm) {
+  const fraction = clamp((cm - nearCm) / (farCm - nearCm), 0, 1);
+  return topY + fraction * (bottomY - topY);
+}
+
+function acceptLine(line) {
+  const message = line.trim();
+  if (message === "Out of range / no echo") {
+    validStreak = 0;
+    if (!hasEcho) ui.status.textContent = "等待穩定回波";
+    return;
+  }
+  const match = /^Distance:\s*(\d+(?:\.\d+)?)\s*cm$/.exec(message);
+  if (!match) return;
+  const cm = Number(match[1]);
+  if (cm < 2 || cm > maxTrackingCm) {
+    validStreak = 0;
+    if (!hasEcho) ui.status.textContent = "請將手掌放在感測器正前方";
+    return;
+  }
+  const now = performance.now();
+  if (now - lastEcho > echoHoldMs) {
+    recentCm.length = 0;
+    validStreak = 0;
+  }
+  lastEcho = now;
+  validStreak = Math.min(recoverySamples, validStreak + 1);
+  recentCm.push(cm);
+  if (recentCm.length > 3) recentCm.shift();
+  // 用最近三筆的中位數濾掉單次跳值。尚未集滿時取中間兩筆的平均。
+  const sorted = [...recentCm].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  latestCm = sorted.length === 2 ? (sorted[0] + sorted[1]) / 2 : sorted[middle];
+  ui.distance.textContent = latestCm.toFixed(1) + " cm";
+  if (mode === "sensor" && hasEcho) targetY = distanceY(latestCm);
+}
+
+function refreshSensor(now) {
+  const live = Boolean(port && !disconnecting && now - lastEcho <= echoHoldMs &&
+    (hasEcho || validStreak >= recoverySamples));
+  if (hasEcho === live) return;
+  hasEcho = live;
+  ui.start.disabled = !live;
+  if (live) {
+    ui.status.textContent = "已收到距離資料";
+  } else {
+    ui.distance.textContent = "— cm";
+    if (port) ui.status.textContent = "等待穩定回波";
+  }
+}
+
+async function connect() {
+  ui.serial.disabled = true;
+  let notice = "感測器已中斷";
+  try {
+    const selected = await navigator.serial.requestPort();
+    await selected.open({ baudRate: 115200 });
+    port = selected;
+    disconnecting = false;
+    ui.status.textContent = "已連線，等待距離資料";
+    ui.serial.textContent = "中斷連線";
+    ui.serial.disabled = false;
+    const decoder = new TextDecoder();
+    let pending = "";
+    reader = port.readable.getReader();
+    while (!disconnecting) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      pending += decoder.decode(value, { stream: true });
+      const lines = pending.split("\n");
+      pending = lines.pop();
+      for (const line of lines) acceptLine(line);
+      if (pending.length > 512) pending = "";
+    }
+    if (disconnecting) notice = "感測器尚未連線";
+  } catch (error) {
+    if (!port) {
+      notice = error.name === "NotFoundError" ? "尚未選擇連接埠" : "連線失敗，請關閉序列監控視窗後重試";
+    }
+  } finally {
+    if (reader) {
+      reader.releaseLock();
+      reader = null;
+    }
+    if (port) {
+      try {
+        await port.close();
+      } catch {
+        // The device may already be unplugged.
+      }
+      port = null;
+    }
+    lastEcho = -Infinity;
+    validStreak = 0;
+    recentCm.length = 0;
+    refreshSensor(performance.now());
+    ui.status.textContent = notice;
+    ui.serial.textContent = "連接感測器";
+    ui.serial.disabled = false;
+  }
+}
+
+ui.serial.addEventListener("click", () => {
+  if (!port) {
+    void connect();
+    return;
+  }
+  disconnecting = true;
+  ui.serial.disabled = true;
+  if (reader) void reader.cancel().catch(() => {});
+});
+
+if (!("serial" in navigator) || !window.isSecureContext) {
+  ui.serial.disabled = true;
+  ui.status.textContent = "請用 Chrome 或 Edge 開啟本機遊戲";
+}
+
+ui.start.addEventListener("click", () => {
+  if (state === "paused") {
+    if (hasEcho) resume("sensor");
+  } else {
+    start("sensor");
+  }
+});
+ui.demo.addEventListener("click", () => {
+  if (state === "paused") {
+    resume("demo");
+  } else {
+    start("demo");
+  }
+});
+ui.difficulty.addEventListener("change", refreshBest);
+byId("range").textContent = nearCm + "～" + farCm;
+
+updateMusicButton();
+if (window.AudioContext && window.OfflineAudioContext) {
+  ui.music.addEventListener("click", () => {
+    musicEnabled = !musicEnabled;
+    try {
+      localStorage.setItem("air-play.music", musicEnabled ? "on" : "off");
+    } catch {
+      // The setting remains active until this page is closed.
+    }
+    updateMusicButton();
+    if (musicEnabled && state === "playing") activateMusic();
+    syncMusic();
+  });
+} else {
+  musicUnavailable();
+}
+
+if (document.fullscreenEnabled) {
+  ui.fullscreen.addEventListener("click", async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      ui.fullscreen.textContent = "全螢幕無法開啟";
+    }
+  });
+  document.addEventListener("fullscreenchange", () => {
+    ui.fullscreen.textContent = document.fullscreenElement ? "退出全螢幕" : "全螢幕";
+  });
+} else {
+  ui.fullscreen.hidden = true;
+}
+
+function movePointer(event) {
+  if (mode !== "demo" || state !== "playing") return;
+  const rect = field.getBoundingClientRect();
+  targetY = clamp((event.clientY - rect.top) / rect.height * height, topY, bottomY);
+}
+
+field.addEventListener("pointerdown", (event) => {
+  if (mode !== "demo" || state !== "playing") return;
+  field.setPointerCapture(event.pointerId);
+  movePointer(event);
+});
+field.addEventListener("pointermove", movePointer);
+
+function play(dt) {
+  birdY += (targetY - birdY) * (1 - Math.exp(-dt * 13));
+  const targetSpeed = level.speed * (1 + difficultyProgress() * maxSpeedIncrease);
+  obstacleSpeed += (targetSpeed - obstacleSpeed) * (1 - Math.exp(-dt * 2));
+  const move = dt * obstacleSpeed;
+  travel += move;
+  for (const gate of gates) {
+    gate.x -= move;
+    const overlaps = birdX + birdHalfWidth > gate.x && birdX - birdHalfWidth < gate.x + gateWidth;
+    if (overlaps && Math.abs(birdY - gate.center) + birdRadius > gate.gap / 2) {
+      finish();
+      return;
+    }
+    const coinX = gate.x + gateWidth / 2;
+    if (gate.coinY !== null && Math.hypot(birdX - coinX, birdY - gate.coinY) <= birdRadius + coinRadius) {
+      coinPickup = { x: coinX, y: gate.coinY, age: 0 };
+      gate.coinY = null;
+      coinsCollected += 1;
+      ui.coinCount.textContent = coinsCollected;
+      addPoints(coinPoints);
+    }
+    if (!gate.scored && gate.x + gateWidth <= birdX - birdHalfWidth) {
+      gate.scored = true;
+      addPoints(1);
+    }
+  }
+  const last = gates.at(-1);
+  if (last.x <= width - level.spacing) {
+    const nextCenter = last.center + (Math.random() - 0.5) * 285;
+    addGate(last.x + level.spacing, nextCenter);
+  }
+  if (gates[0].x + gateWidth < 0) gates.shift();
+}
+
+function drawBackground() {
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, height);
+  const skyMotion = state === "ready" ? animationTime * 18 : travel * 0.19;
+  for (const star of stars) {
+    const x = ((star.x - skyMotion * star.size / 2) % width + width) % width;
+    ctx.fillStyle = star.size === 2 ? "#bceafd" : "#716fa4";
+    ctx.fillRect(x, star.y, star.size, star.size);
+  }
+  ctx.strokeStyle = "#988edf24";
+  ctx.lineWidth = 1;
+  for (let x = -(travel * 0.35 % 48); x <= width; x += 48) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+    ctx.stroke();
+  }
+  for (let y = 20; y < height; y += 46) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+}
+
+function drawGate(x, center, gap) {
+  const upper = center - gap / 2;
+  const lower = center + gap / 2;
+  const metal = ctx.createLinearGradient(x, 0, x + gateWidth, 0);
+  metal.addColorStop(0, "#41518b");
+  metal.addColorStop(1, "#282448");
+  ctx.fillStyle = metal;
+  ctx.fillRect(x, 0, gateWidth, upper);
+  ctx.fillRect(x, lower, gateWidth, height - lower);
+  ctx.fillStyle = "#7ee9ff";
+  ctx.shadowColor = "#62d9ff";
+  ctx.shadowBlur = 12;
+  ctx.fillRect(x, upper - 4, gateWidth, 4);
+  ctx.fillRect(x, lower, gateWidth, 4);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#9c80e5";
+  for (let y = 18; y < height; y += 25) {
+    if (y < upper - 10 || y > lower + 10) ctx.fillRect(x + 9, y, 13, 2);
+  }
+}
+
+function drawCoin(gate) {
+  if (gate.coinY === null) return;
+  ctx.save();
+  ctx.translate(gate.x + gateWidth / 2, gate.coinY);
+  ctx.scale(0.8 + Math.cos(animationTime * 6) * 0.2, 1);
+  ctx.fillStyle = "#ffca48";
+  ctx.shadowColor = "#ffd66d";
+  ctx.shadowBlur = 16;
+  ctx.beginPath();
+  ctx.arc(0, 0, coinRadius + 1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#fff1ac";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = "#8e470e";
+  ctx.beginPath();
+  ctx.moveTo(0, -6);
+  ctx.lineTo(4, 0);
+  ctx.lineTo(0, 6);
+  ctx.lineTo(-4, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawCoinPickup() {
+  if (!coinPickup || coinPickup.age >= 0.7) return;
+  const progress = coinPickup.age / 0.7;
+  ctx.save();
+  ctx.globalAlpha = 1 - progress;
+  ctx.font = "bold 24px system-ui";
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#ffe181";
+  ctx.strokeStyle = "#382044";
+  ctx.lineWidth = 4;
+  const y = coinPickup.y - 15 - progress * 26;
+  ctx.strokeText("+" + coinPoints, coinPickup.x, y);
+  ctx.fillText("+" + coinPoints, coinPickup.x, y);
+  ctx.restore();
+}
+
+function drawBird() {
+  const flap = Math.sin(animationTime * 19);
+  const hover = state === "ready" ? Math.sin(animationTime * 3) * 5 : 0;
+  ctx.save();
+  ctx.translate(birdX, birdY + hover);
+  ctx.rotate(state === "playing" ? clamp((targetY - birdY) / 165, -0.31, 0.31) : 0);
+  ctx.shadowColor = "#b6ff71";
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = "#caff85";
+  ctx.beginPath();
+  ctx.moveTo(-19, 4);
+  ctx.quadraticCurveTo(-10, 2, -7, -6);
+  ctx.quadraticCurveTo(3, -20, 13, -10);
+  ctx.quadraticCurveTo(17, -6, 16, -2);
+  ctx.lineTo(22, 2);
+  ctx.lineTo(12, 6);
+  ctx.quadraticCurveTo(4, 16, -9, 8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = "#19364f";
+  ctx.beginPath();
+  ctx.arc(9, -6, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#7ce8ff";
+  ctx.beginPath();
+  ctx.moveTo(2, 2);
+  ctx.quadraticCurveTo(-4, 8 + flap * 12, -15, 5 + flap * 10);
+  ctx.quadraticCurveTo(-10, -2, 2, 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawImpact() {
+  if (!impact || impact.age >= 0.75) return;
+  const progress = impact.age / 0.75;
+  ctx.save();
+  ctx.globalAlpha = 1 - progress;
+  ctx.translate(birdX, impact.y);
+  ctx.strokeStyle = "#9af0ff";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(0, 0, 18 + progress * 62, 0, Math.PI * 2);
+  ctx.stroke();
+  for (let i = 0; i < 12; i++) {
+    const angle = i * Math.PI / 6;
+    const radius = 23 + progress * (45 + i % 3 * 10);
+    ctx.fillStyle = i % 2 ? "#caff85" : "#cd9cff";
+    ctx.fillRect(Math.cos(angle) * radius, Math.sin(angle) * radius, 4, 4);
+  }
+  ctx.restore();
+}
+
+function updateTrackingPause(now) {
+  if (mode !== "sensor") return;
+  if (state === "playing" && !hasEcho) {
+    state = "paused";
+    pausedAt = now;
+    resumeAt = null;
+    pauseNotice = "";
+  }
+  if (state !== "paused") return;
+
+  if (!hasEcho) {
+    resumeAt = null;
+    if (port && !disconnecting && now - pausedAt < pauseNoticeDelayMs) return;
+    const connected = port && !disconnecting;
+    const title = connected ? "等待回波" : "感測器已斷線";
+    if (pauseNotice === title) return;
+    pauseNotice = title;
+    const hint = connected ? "將手掌移回探頭正前方，讀值穩定後會自動繼續。" : "重新連接感測器，或改用滑鼠接續這一局。";
+    showCover(title, hint, "繼續飛行", "改用滑鼠");
+    return;
+  }
+
+  if (ui.cover.hidden) {
+    resume("sensor");
+    return;
+  }
+  if (resumeAt === null) {
+    resumeAt = now + resumeDelayMs;
+    pauseNotice = "即將繼續";
+    showCover(pauseNotice, "已恢復測距，請保持手掌在感測器前。", "立即繼續", "改用滑鼠");
+  }
+  if (now >= resumeAt && validStreak >= recoverySamples) resume("sensor");
+}
+
+function frame(now) {
+  const dt = clamp((now - lastFrame) / 1000, 0, 0.05);
+  lastFrame = now;
+  const wasPlaying = state === "playing";
+  if (state === "ready" || state === "playing") animationTime += dt;
+  if (impact) impact.age += dt;
+  refreshSensor(now);
+  updateTrackingPause(now);
+  if (coinPickup && state !== "paused") coinPickup.age += dt;
+  if (wasPlaying && state === "playing") play(dt);
+  syncMusic();
+  drawBackground();
+  if (state === "ready") drawGate(width - 168, height / 2, 180);
+  for (const gate of gates) {
+    drawGate(gate.x, gate.center, gate.gap);
+    drawCoin(gate);
+  }
+  if (state !== "over") drawBird();
+  drawCoinPickup();
+  drawImpact();
+  requestAnimationFrame(frame);
+}
+
+function resume(input) {
+  mode = input;
+  targetY = input === "sensor" ? distanceY(latestCm) : birdY;
+  state = "playing";
+  ui.cover.hidden = true;
+  syncMusic();
+}
+
+refreshBest();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
